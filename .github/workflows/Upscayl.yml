@@ -1,1 +1,68 @@
-1version: 2.15.02files:3  - url: upscayl-2.15.0-win.exe4    sha512: 6vO0txNk7k21YaTXcn86zwAMnn716eHjIMZ89Eb4T5z9G/xCqefWqlX6QPz0Kus15rko7M/HrGNw2jn1HwOxSA==5    size: 2609126626path: upscayl-2.15.0-win.exe7sha512: 6vO0txNk7k21YaTXcn86zwAMnn716eHjIMZ89Eb4T5z9G/xCqefWqlX6QPz0Kus15rko7M/HrGNw2jn1HwOxSA==8releaseDate: '2025-01-17T16:33:34.425Z'9
+
+name: Upscayl Image Enhancer
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'AI Model to use'
+        required: true
+        default: 'realesrgan-x4plus'
+        type: choice
+        options:
+          - realesrgan-x4plus
+          - realesrgan-x4plus-anime
+          - remacri
+          - ultramix_balanced
+          - ultrasharp
+      scale:
+        description: 'Upscale factor (2, 3, or 4)'
+        required: true
+        default: '4'
+        type: choice
+        options:
+          - '2'
+          - '3'
+          - '4'
+
+jobs:
+  upscale-images:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Virtual Vulkan GPU (Mesa Lavapipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools unzip wget
+
+      - name: Download Upscayl CLI & AI Models
+        run: |
+          mkdir -p upscayl_tool
+          wget -q https://github.com -O upscayl_tool/linux.zip
+          unzip -q upscayl_tool/linux.zip -d upscayl_tool
+          chmod +x upscayl_tool/upscayl-bin
+          git clone --depth 1 https://github.com upscayl_models
+
+      - name: Create Output Folder
+        run: mkdir -p output
+
+      - name: Run Upscayl on Input Images
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: |
+          for img in input/*.{jpg,jpeg,png,webp,JPG,JPEG,PNG,WEBP}; do
+            [ -e "$img" ] || continue
+            filename=$(basename -- "$img")
+            name="${filename%.*}"
+            echo "Upscaling $filename..."
+            ./upscayl_tool/upscayl-bin -i "$img" -o "output/${name}_upscaled.png" -s ${{ github.event.inputs.scale }} -m ./upscayl_models/models -n ${{ github.event.inputs.model }} -f png
+          done
+
+      - name: Upload Upscaled Images as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: upscaled-images
+          path: output/*.png
+          if-no-files-found: error
