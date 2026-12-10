@@ -1,0 +1,71 @@
+name: Upscayl Image Batch
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'AI Model to use'
+        required: true
+        default: 'realesrgan-x4plus'
+        type: choice
+        options:
+          - realesrgan-x4plus
+          - realesrgan-x4plus-anime
+          - ultrasharp
+          - remacri
+      scale:
+        description: 'Upscale factor (2, 3, or 4)'
+        required: true
+        default: '4'
+        type: choice
+        options:
+          - '2'
+          - '3'
+          - '4'
+
+jobs:
+  upscale:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install CPU Vulkan driver (Lavapipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools unzip wget
+
+      - name: Download Upscayl CLI and AI Models
+        run: |
+          mkdir -p upscayl_engine/models output
+          wget -q https://github.com -O bin.zip
+          unzip -q bin.zip -d upscayl_engine
+          chmod +x upscayl_engine/upscayl-bin
+          
+          # Download standard Upscayl models
+          BASE_URL="https://githubusercontent.com"
+          for m in realesrgan-x4plus realesrgan-x4plus-anime ultrasharp remacri; do
+            wget -q "$BASE_URL/$m.bin" -O "upscayl_engine/models/$m.bin"
+            wget -q "$BASE_URL/$m.param" -O "upscayl_engine/models/$m.param"
+          done
+
+      - name: Run Upscayl on input folder
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: |
+          # Remove placeholder if it exists
+          rm -f input/placeholder.txt
+          
+          ./upscayl_engine/upscayl-bin \
+            -i ./input \
+            -o ./output \
+            -s ${{ github.event.inputs.scale }} \
+            -m ./upscayl_engine/models \
+            -n ${{ github.event.inputs.model }} \
+            -f png
+
+      - name: Upload upscaled images as downloadable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: upscaled-images
+          path: output/
